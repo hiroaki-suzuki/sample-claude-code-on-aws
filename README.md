@@ -55,6 +55,7 @@ aws lambda invoke \
   --function-name "$FUNCTION_NAME" \
   --payload '{"instruction": "Hello, write a haiku about clouds"}' \
   --cli-binary-format raw-in-base64-out \
+  --cli-read-timeout 900 \
   --region ap-northeast-1 \
   response.json
 
@@ -68,6 +69,7 @@ aws lambda invoke \
   --function-name "$FUNCTION_NAME" \
   --payload '{"instruction":"売上レポートのExcelファイルをサンプルデータ付きで作成して","maxBudgetUsd":0.5}' \
   --cli-binary-format raw-in-base64-out \
+  --cli-read-timeout 900 \
   --region ap-northeast-1 \
   response.json
 ```
@@ -79,6 +81,7 @@ aws lambda invoke \
   --function-name "$FUNCTION_NAME" \
   --payload '{"instruction":"会社紹介のプレゼンテーションをサンプルデータ付きで作成して。5枚構成で16:9ワイドスクリーン","maxBudgetUsd":0.5}' \
   --cli-binary-format raw-in-base64-out \
+  --cli-read-timeout 900 \
   --region ap-northeast-1 \
   response.json
 ```
@@ -90,6 +93,7 @@ aws lambda invoke \
   --function-name "$FUNCTION_NAME" \
   --payload '{"instruction":"議事録テンプレートのWordファイルをサンプルデータ付きで作成して。日時・出席者・議題・決定事項・次回アクションの各セクションを含めて","maxBudgetUsd":0.5}' \
   --cli-binary-format raw-in-base64-out \
+  --cli-read-timeout 900 \
   --region ap-northeast-1 \
   response.json
 ```

@@ -52,13 +52,17 @@ def _check_usage_limit(user_id: str) -> None:
     try:
         resp = table.get_item(Key={"userId": user_id, "yearMonth": year_month})
     except ClientError as e:
-        logger.error("利用量チェック失敗: user=%s, error=%s", user_id, e)
+        logger.error("利用量チェック失敗", extra={"userId": user_id, "error": str(e)})
         raise RuntimeError(f"Failed to check usage limit: {e}") from e
 
     item = resp.get("Item")
     current_cost = float(item.get("totalCostUsd", 0)) if item else 0.0
-    logger.info("現在の月次コスト: user=%s, month=%s, cost=$%.2f, limit=$%.2f",
-                user_id, year_month, current_cost, MAX_MONTHLY_COST_USD)
+    logger.info("月次コスト確認", extra={
+        "userId": user_id,
+        "yearMonth": year_month,
+        "currentCostUsd": current_cost,
+        "limitUsd": MAX_MONTHLY_COST_USD,
+    })
     if current_cost >= MAX_MONTHLY_COST_USD:
         raise RuntimeError(
             f"Monthly cost limit exceeded: ${current_cost:.2f} >= ${MAX_MONTHLY_COST_USD:.2f}"
@@ -115,7 +119,10 @@ def _setup_workspace(workspace: Path) -> None:
     dst_claude_dir = workspace / ".claude"
     if src_claude_dir.exists():
         shutil.copytree(src_claude_dir, dst_claude_dir)
-        logger.info("スキル定義をコピー: %s -> %s", src_claude_dir, dst_claude_dir)
+        logger.info("スキル定義コピー完了", extra={
+            "src": str(src_claude_dir),
+            "dst": str(dst_claude_dir),
+        })
 
 
 def _build_claude_command(
@@ -157,7 +164,7 @@ def _parse_claude_output(output_text: str, invocation_id: str) -> dict:
             "output_tokens": parsed.get("usage", {}).get("output_tokens", 0),
         }
     except (json.JSONDecodeError, AttributeError):
-        logger.warning("Claude Code出力のJSONパースに失敗: invocation=%s", invocation_id)
+        logger.warning("Claude Code出力のJSONパース失敗")
         return {
             "result_text": output_text,
             "cost_usd": 0.0,
@@ -192,10 +199,15 @@ def _build_response(
 
     if result.returncode != 0 and stderr_text:
         response["error"] = stderr_text
-        logger.warning("Claude Codeエラー: invocation=%s, stderr=%.500s", invocation_id, stderr_text)
+        logger.warning("Claude Codeエラー", extra={
+            "stderr": stderr_text[:500],
+        })
 
-    logger.info("レスポンス: invocation=%s, success=%s, duration=%dms, files=%d",
-                invocation_id, response["success"], duration_ms, len(uploaded_files))
+    logger.info("レスポンス", extra={
+        "success": response["success"],
+        "durationMs": duration_ms,
+        "fileCount": len(uploaded_files),
+    })
 
     return response
 
@@ -280,8 +292,12 @@ def lambda_handler(event, context):
     max_budget = event.get("maxBudgetUsd", DEFAULT_MAX_BUDGET_USD)
     invocation_id = context.aws_request_id
 
-    logger.info("実行開始: invocation=%s, user=%s, model=%s, budget=$%.2f, instruction=%.200s",
-                invocation_id, user_id, model, max_budget, instruction)
+    logger.info("実行開始", extra={
+        "userId": user_id,
+        "model": model,
+        "maxBudgetUsd": max_budget,
+        "instruction": instruction[:200],
+    })
 
     workspace = Path(f"/tmp/workspace-{invocation_id}")
 
@@ -297,6 +313,13 @@ def lambda_handler(event, context):
 
         # Claude Code実行
         # コスト制御: 第1層 --max-budget-usd / 第2層 subprocessタイムアウト
+        logger.info("Claude Code実行開始", extra={
+            "command": " ".join(cmd),
+            "cwd": str(workspace),
+            "timeoutSec": SUBPROCESS_TIMEOUT_SEC,
+            "envClaudeCodeUseBedrock": env.get("CLAUDE_CODE_USE_BEDROCK"),
+            "envClaudeConfigDir": env.get("CLAUDE_CONFIG_DIR"),
+        })
         try:
             result = subprocess.run(
                 cmd,
@@ -308,7 +331,10 @@ def lambda_handler(event, context):
             )
         except subprocess.TimeoutExpired:
             duration_ms = int((time.time() - start_time) * 1000)
-            logger.warning("タイムアウト: invocation=%s, %ds経過", invocation_id, SUBPROCESS_TIMEOUT_SEC)
+            logger.warning("タイムアウト", extra={
+                "timeoutSec": SUBPROCESS_TIMEOUT_SEC,
+                "durationMs": duration_ms,
+            })
             return {
                 "success": False,
                 "error": f"Claude Code timed out after {SUBPROCESS_TIMEOUT_SEC}s",
@@ -318,11 +344,23 @@ def lambda_handler(event, context):
 
         # 出力パース
         parsed = _parse_claude_output(result.stdout.strip(), invocation_id)
-        logger.info("実行完了: invocation=%s, returncode=%d, cost=$%.4f, tokens(in=%d/out=%d)",
-                    invocation_id, result.returncode, parsed["cost_usd"],
-                    parsed["input_tokens"], parsed["output_tokens"])
+        logger.info("Claude Code実行完了", extra={
+            "returncode": result.returncode,
+            "costUsd": parsed["cost_usd"],
+            "inputTokens": parsed["input_tokens"],
+            "outputTokens": parsed["output_tokens"],
+        })
 
         # S3アップロード（日付/時刻_IDで整理）
+        all_files = [
+            str(f.relative_to(workspace))
+            for f in workspace.rglob("*")
+            if f.is_file() and f.relative_to(workspace).parts[0] != ".claude"
+        ]
+        logger.info("ワークスペース内ファイル", extra={
+            "files": all_files,
+        })
+
         now = datetime.now(timezone.utc)
         s3_prefix = f"{S3_OUTPUT_PREFIX}/{now.strftime('%Y-%m-%d')}/{now.strftime('%H%M%S')}_{invocation_id}/"
         uploaded_files = _upload_files(workspace, s3_prefix)
@@ -331,13 +369,15 @@ def lambda_handler(event, context):
         try:
             _record_usage(user_id, parsed["cost_usd"], parsed["input_tokens"], parsed["output_tokens"])
         except Exception:
-            logger.exception("利用実績の記録に失敗: invocation=%s", invocation_id)
+            logger.exception("利用実績の記録に失敗")
 
         return _build_response(result, parsed, uploaded_files, invocation_id, start_time)
 
     except Exception:
         duration_ms = int((time.time() - start_time) * 1000)
-        logger.exception("予期しないエラー: invocation=%s", invocation_id)
+        logger.exception("予期しないエラー", extra={
+            "durationMs": duration_ms,
+        })
         return {
             "success": False,
             "error": "Internal error occurred. Check CloudWatch Logs for details.",

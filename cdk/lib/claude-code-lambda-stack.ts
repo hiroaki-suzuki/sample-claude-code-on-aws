@@ -41,6 +41,7 @@ export class ClaudeCodeLambdaStack extends cdk.Stack {
         // 東京リージョンのLambdaメモリ上限は3008MB（4096ではない）
         memorySize: 3008,
         ephemeralStorageSize: cdk.Size.mebibytes(3008),
+        loggingFormat: lambda.LoggingFormat.JSON,
         environment: {
           CLAUDE_CODE_USE_BEDROCK: "1",
           OUTPUT_BUCKET: outputBucket.bucketName,
