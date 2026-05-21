@@ -1,0 +1,24 @@
+{
+  "app": "npx ts-node --prefer-ts-exts bin/app.ts",
+  "watch": {
+    "include": ["**"],
+    "exclude": [
+      "README.md",
+      "dist/**",
+      "node_modules/**",
+      "test/**",
+      "cdk.out/**"
+    ]
+  },
+  "context": {
+    "@aws-cdk/aws-lambda:recognizeLayerVersion": true,
+    "@aws-cdk/core:checkSecretUsage": true,
+    "@aws-cdk/core:target-partitions": ["aws", "aws-cn"],
+    "lambda": {
+      "maxMonthlyCostUsd": "10.0",
+      "defaultModel": "jp.anthropic.claude-sonnet-4-6",
+      "defaultMaxBudgetUsd": "0.50",
+      "subprocessTimeoutSec": "840"
+    }
+  }
+}

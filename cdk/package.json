@@ -1,0 +1,21 @@
+{
+  "name": "claude-code-on-aws",
+  "version": "0.1.0",
+  "bin": {
+    "claude-code-on-aws": "bin/app.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc -w",
+    "cdk": "cdk"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "~5.5.4",
+    "aws-cdk": "2.1121.0"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.254.0",
+    "constructs": "^10.4.2"
+  }
+}
